@@ -40,5 +40,3 @@ Because **CONFINEGUARD AI** uses persistent WebSockets (`/ws/webcam`, `/ws/video
    - Open `https://<your-vercel-app>/?backend=https://<your-hf-space>.hf.space`.
 3. **Koyeb / Render / Fly.io (Docker):**
    - Uses the included `Dockerfile`, `.dockerignore`, and `render.yaml` (`uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000}`). Note: Render's 512 MB free RAM tier may be tight for PyTorch + YOLOv8 compared to Hugging Face Spaces' 16 GB free RAM.
-
-

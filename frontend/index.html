@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CONFINEGUARD AI — Confined Space Live Monitoring</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230b2e6e'/><text x='16' y='21' text-anchor='middle' font-size='14' font-family='Arial' font-weight='bold' fill='%23f97316'>CG</text></svg>" />
+  <link rel="stylesheet" href="/static/styles.css?v=10" />
+</head>
+<body>
+  <!-- Top Corporate Header -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <span class="mark-shield">CG</span>
+        </div>
+        <div class="brand-text">
+          <h1>CONFINEGUARD <span class="brand-ai">AI</span></h1>
+          <p>Confined Space Entry/Exit &amp; Real-Time Occupancy Control</p>
+        </div>
+      </div>
+
+      <nav class="topnav" aria-label="Primary Navigation">
+        <button class="nav-tab active" type="button" data-view="live-monitoring">
+          <span class="dot-live"></span>
+          Live Monitoring
+        </button>
+        <button class="nav-tab" type="button" data-view="virtual-line-settings">
+          Virtual Line Settings
+        </button>
+        <button class="nav-tab" type="button" data-view="safety-logs">
+          Event Audit Log
+        </button>
+      </nav>
+
+      <div class="topbar-status">
+        <div id="backendBadge" class="status-pill status-checking" role="status" aria-live="polite">
+          <span class="status-dot"></span>
+          <span id="backendBadgeText">Checking Backend...</span>
+        </div>
+        <button id="reconnectBackendBtn" class="btn btn-sm btn-outline-white hidden" type="button">
+          Reconnect
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="container">
+    <!-- Global Backend Disconnected Banner -->
+    <section id="backendErrorBanner" class="alert-banner alert-red hidden" role="alert">
+      <div class="alert-content">
+        <span class="alert-badge">BACKEND DISCONNECTED</span>
+        <div>
+          <strong id="backendErrorTitle">FastAPI Detection Server Unreachable</strong>
+          <p id="backendErrorMessage">
+            Unable to communicate with the Python FastAPI YOLO backend. Verify the server is running and click Reconnect.
+          </p>
+        </div>
+      </div>
+      <button id="bannerReconnectBtn" class="btn btn-red-solid" type="button">Reconnect Backend</button>
+    </section>
+
+    <!-- Over-Capacity Safety Alert -->
+    <section id="capacityAlertBanner" class="alert-banner alert-orange hidden" role="alert">
+      <div class="alert-content">
+        <span class="alert-badge badge-orange">OCCUPANCY WARNING</span>
+        <div>
+          <strong>Confined Space Safe Occupancy Limit Exceeded</strong>
+          <p id="capacityAlertMessage">Personnel inside exceeds configured safety threshold.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW: LIVE MONITORING (Camera Left + Dashboard/KPIs/Controls Beside Camera) -->
+    <section id="view-live-monitoring" class="view-section active">
+      <div class="monitor-grid">
+        <!-- Left Column: Camera / Video Viewport + Crossing Events -->
+        <div class="monitor-primary">
+          <div class="panel">
+            <!-- Camera / Video Error Banner -->
+            <div id="streamErrorBanner" class="inline-error hidden" role="alert">
+              <div class="inline-error-body">
+                <strong id="streamErrorTitle">Camera Error</strong>
+                <p id="streamErrorMessage"></p>
+              </div>
+              <div class="inline-error-actions">
+                <button id="retryCameraBtn" class="btn btn-sm btn-orange" type="button">
+                  Retry Camera
+                </button>
+                <button id="dismissStreamErrorBtn" class="btn btn-sm btn-outline" type="button">
+                  Dismiss
+                </button>
+              </div>
+            </div>
+
+            <!-- Video Viewport -->
+            <div class="viewport-wrapper" id="viewportWrapper">
+              <video
+                id="webcamVideo"
+                class="video-feed hidden"
+                autoplay
+                playsinline
+                muted
+              ></video>
+
+              <canvas id="uploadedVideoCanvas" class="video-feed hidden"></canvas>
+              <canvas id="overlayCanvas" class="overlay-canvas"></canvas>
+
+              <div id="viewportPlaceholder" class="viewport-placeholder">
+                <div class="placeholder-shield">CONFINEGUARD AI</div>
+                <h3 id="placeholderTitle">Live Webcam Ready</h3>
+                <p id="placeholderSubtitle">
+                  Click <strong>Start Webcam</strong> to request camera access, stream live frames to the FastAPI YOLO backend, and monitor virtual line entry &amp; exit in real time.
+                </p>
+                <button id="placeholderStartBtn" class="btn btn-primary-prominent" type="button">
+                  Start Webcam
+                </button>
+              </div>
+
+              <div class="hud-top-left">
+                <span id="hudLiveBadge" class="hud-badge hud-idle">STANDBY</span>
+                <span id="hudResolution" class="hud-meta">-- x --</span>
+              </div>
+            </div>
+
+            <!-- Video Progress Bar (Uploaded Video Mode) -->
+            <div id="videoProgressRow" class="video-progress-row hidden">
+              <span id="videoProgressText">Frame 0 / 0</span>
+              <div class="progress-track">
+                <div id="videoProgressFill" class="progress-fill" style="width: 0%"></div>
+              </div>
+              <span id="videoStatusText">Ready</span>
+            </div>
+          </div>
+
+          <!-- Live Crossing Events Panel below camera -->
+          <div class="panel events-panel">
+            <div class="panel-header">
+              <h3>Live Crossing Events</h3>
+              <span class="badge-count" id="eventsCountBadge">0</span>
+            </div>
+            <div id="recentEventsList" class="events-list">
+              <div class="empty-events">
+                No completed entries yet. A person is counted only after their full body clears the line.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column Beside Camera: Title, Mode Switcher, 2x2 KPIs, Webcam/Video Controls -->
+        <aside class="monitor-sidebar">
+          <div class="panel side-dashboard-panel">
+            <div class="side-header">
+              <span class="eyebrow">FULL-BODY YOLOv8 PERSON TRACKING • NO FACE REQUIRED</span>
+              <h2>Live Monitoring Dashboard</h2>
+            </div>
+
+            <!-- Source Mode Switcher -->
+            <div class="mode-switcher-wrap">
+              <div class="mode-switcher" role="tablist" aria-label="Monitoring Source Mode">
+                <button
+                  id="modeWebcamBtn"
+                  class="mode-btn active"
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  data-mode="webcam"
+                >
+                  Live Webcam Feed
+                </button>
+                <button
+                  id="modeVideoBtn"
+                  class="mode-btn"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  data-mode="video"
+                >
+                  Uploaded Video Analysis
+                </button>
+              </div>
+            </div>
+
+            <!-- 2x2 KPI Cards Beside Camera -->
+            <div class="kpi-grid-side">
+              <article class="kpi-card kpi-blue">
+                <div class="kpi-header">
+                  <span class="kpi-label">TOTAL ENTERED</span>
+                  <span class="kpi-tag tag-blue">INBOUND</span>
+                </div>
+                <div class="kpi-value" id="totalEnteredValue">0</div>
+                <div class="kpi-sub">Full-body completed entries</div>
+              </article>
+
+              <article class="kpi-card kpi-orange">
+                <div class="kpi-header">
+                  <span class="kpi-label">TOTAL EXITED</span>
+                  <span class="kpi-tag tag-orange">OUTBOUND</span>
+                </div>
+                <div class="kpi-value" id="totalExitedValue">0</div>
+                <div class="kpi-sub">Confirmed virtual line exits</div>
+              </article>
+
+              <article class="kpi-card kpi-red" id="currentlyInsideCard">
+                <div class="kpi-header">
+                  <span class="kpi-label">CURRENTLY INSIDE</span>
+                  <span class="kpi-tag tag-red" id="insideStatusTag">SAFE</span>
+                </div>
+                <div class="kpi-value" id="currentlyInsideValue">0</div>
+                <div class="kpi-sub">
+                  Max Safe Limit: <strong id="maxOccupancyLabel">5</strong> personnel
+                </div>
+              </article>
+
+              <article class="kpi-card kpi-neutral">
+                <div class="kpi-header">
+                  <span class="kpi-label">TRACKED PERSONS</span>
+                  <span class="kpi-tag tag-navy" id="streamFpsTag">0.0 FPS</span>
+                </div>
+                <div class="kpi-value" id="activePersonsValue">0</div>
+                <div class="kpi-sub">
+                  Inference: <strong id="inferenceMsValue">-- ms</strong>
+                </div>
+              </article>
+            </div>
+
+            <!-- Webcam Controls Beside Camera -->
+            <div id="webcamControlsBar" class="side-controls">
+              <div class="side-controls-top">
+                <span id="webcamStatePill" class="state-pill state-idle">Camera Idle</span>
+                <div class="camera-picker-wrap">
+                  <label for="cameraSelect" class="sr-only">Select Camera</label>
+                  <select id="cameraSelect" class="select-input" title="Select Camera Device">
+                    <option value="">Default System Camera</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="side-btn-stack">
+                <button id="startWebcamBtn" class="btn btn-primary-prominent btn-full" type="button">
+                  <span class="btn-icon" aria-hidden="true">●</span>
+                  Start Webcam
+                </button>
+                <div class="side-btn-row">
+                  <button id="stopWebcamBtn" class="btn btn-red" type="button" disabled>
+                    Stop Webcam
+                  </button>
+                  <button id="restartWebcamBtn" class="btn btn-orange" type="button" disabled>
+                    Restart Camera
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Uploaded Video Controls Beside Camera -->
+            <div id="videoControlsBar" class="side-controls hidden">
+              <div class="video-upload-group">
+                <label class="file-picker-btn" for="videoFileInput">
+                  Choose Video File
+                  <input
+                    id="videoFileInput"
+                    type="file"
+                    accept="video/mp4,video/webm,video/quicktime,video/x-msvideo,video/x-matroska,.mp4,.avi,.mov,.mkv,.webm"
+                  />
+                </label>
+                <span id="selectedFileName" class="file-name">No video selected</span>
+              </div>
+
+              <div class="side-btn-stack">
+                <button id="startVideoBtn" class="btn btn-primary-prominent btn-full" type="button" disabled>
+                  Upload &amp; Analyze Video
+                </button>
+                <div class="side-btn-row">
+                  <button id="pauseVideoBtn" class="btn btn-orange" type="button" disabled>
+                    Pause
+                  </button>
+                  <button id="stopVideoBtn" class="btn btn-red" type="button" disabled>
+                    Stop Video
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Quick Virtual Line Summary + Shortcut to Settings Tab -->
+            <div class="side-footer">
+              <div class="line-summary">
+                <span class="line-summary-label">Virtual Line:</span>
+                <strong id="lineSummaryText">Vertical • 50% • Conf 0.30</strong>
+              </div>
+              <div class="side-footer-actions">
+                <button id="openLineSettingsBtn" class="btn btn-sm btn-outline" type="button">
+                  Line Settings
+                </button>
+                <button id="resetCountsBtn" class="btn btn-sm btn-outline-red" type="button">
+                  Reset Counters
+                </button>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- VIEW: VIRTUAL LINE & DETECTION SETTINGS TAB -->
+    <section id="view-virtual-line-settings" class="view-section hidden">
+      <div class="page-header">
+        <div>
+          <span class="eyebrow">DETECTION &amp; ZONE CALIBRATION</span>
+          <h2>Virtual Line &amp; Detection Settings</h2>
+        </div>
+        <div class="control-actions">
+          <button id="backToLiveBtn" class="btn btn-primary-prominent" type="button">
+            Back to Live Monitoring
+          </button>
+          <button id="settingsResetCountsBtn" class="btn btn-outline-red" type="button">
+            Reset Counters
+          </button>
+        </div>
+      </div>
+
+      <div class="settings-grid">
+        <div class="panel config-panel">
+          <div class="panel-header">
+            <h3>Virtual Line &amp; YOLO Parameters</h3>
+            <span class="kpi-tag tag-blue">LIVE SYNCED</span>
+          </div>
+
+          <div class="form-stack">
+            <div class="form-group">
+              <label>Line Orientation</label>
+              <div class="segmented-control">
+                <button
+                  id="orientVerticalBtn"
+                  class="seg-btn active"
+                  type="button"
+                  data-orientation="vertical"
+                >
+                  Vertical
+                </button>
+                <button
+                  id="orientHorizontalBtn"
+                  class="seg-btn"
+                  type="button"
+                  data-orientation="horizontal"
+                >
+                  Horizontal
+                </button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <div class="label-row">
+                <label for="linePositionRange">Line Position</label>
+                <span id="linePositionLabel" class="value-chip">50%</span>
+              </div>
+              <input
+                id="linePositionRange"
+                type="range"
+                min="15"
+                max="85"
+                value="50"
+                step="1"
+              />
+            </div>
+
+            <div class="form-group toggle-row">
+              <div>
+                <label for="invertDirectionToggle">Invert Entry Direction</label>
+                <p class="field-hint" id="directionHint">Left → Right = ENTER • Right → Left = EXIT</p>
+              </div>
+              <input id="invertDirectionToggle" type="checkbox" class="switch-input" />
+            </div>
+
+            <div class="form-group">
+              <div class="label-row">
+                <label for="confThresholdRange">YOLO Person Confidence</label>
+                <span id="confThresholdLabel" class="value-chip">0.30</span>
+              </div>
+              <input
+                id="confThresholdRange"
+                type="range"
+                min="15"
+                max="80"
+                value="30"
+                step="5"
+              />
+            </div>
+
+            <div class="form-group">
+              <div class="label-row">
+                <label for="maxOccupancyInput">Max Safe Occupancy Limit</label>
+                <span class="field-hint-inline">Triggers corporate red/orange alert when exceeded</span>
+              </div>
+              <input
+                id="maxOccupancyInput"
+                type="number"
+                min="1"
+                max="100"
+                value="5"
+                class="number-input"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Virtual Line Geometry Preview</h3>
+            <span class="kpi-tag tag-orange">ZONE PREVIEW</span>
+          </div>
+          <div class="preview-body">
+            <canvas id="settingsPreviewCanvas" width="640" height="360" class="settings-preview-canvas"></canvas>
+            <p class="field-hint preview-caption">
+              Entry and exit count only after the entire person box is fully on the destination side. Walking onto the line and turning back is not counted.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW: SAFETY EVENTS AUDIT LOG -->
+    <section id="view-safety-logs" class="view-section hidden">
+      <div class="page-header">
+        <div>
+          <span class="eyebrow">OCCUPANCY AUDIT TRAIL</span>
+          <h2>Entry &amp; Exit Event Log</h2>
+        </div>
+        <button id="clearLogViewBtn" class="btn btn-outline-red" type="button">
+          Clear Displayed Events
+        </button>
+      </div>
+
+      <div class="panel">
+        <div class="table-wrap">
+          <table class="audit-table">
+            <thead>
+              <tr>
+                <th>Event #</th>
+                <th>Time</th>
+                <th>Source</th>
+                <th>Track ID</th>
+                <th>Action</th>
+                <th>Entered</th>
+                <th>Exited</th>
+                <th>Inside</th>
+              </tr>
+            </thead>
+            <tbody id="auditTableBody">
+              <tr>
+                <td colspan="8" class="table-empty">
+                  No crossing events captured in this session yet.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js?v=10"></script>
+</body>
+</html>
